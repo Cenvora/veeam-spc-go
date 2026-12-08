@@ -1,10 +1,18 @@
-# veeam-spc-go
+<h1 align="center">
+<br>
+<img src="media/Veeam_logo_2024_RGB_main_20.png" alt="Veeam Logo" height="100">
+<br>
+<br>
+Veeam Service Provider Console Go API Client
+</h1>
 
-Go client for the Veeam Service Provider Console (VSPC)
-[REST API](https://helpcenter.veeam.com/docs/vac/rest/reference/vspc-rest.html),
-the Go counterpart of the Python SDK
-[Cenvora/veeam-spc](https://github.com/Cenvora/veeam-spc). It is an independent
-project, not affiliated with, endorsed by, or sponsored by Veeam Software.
+<h4 align="center">
+Go module for interacting with the Veeam Service Provider Console REST API
+</h4>
+
+<!-- Summary -->
+This project is an independent, open source Go client for the Veeam Service Provider Console <a href="https://helpcenter.veeam.com/docs/vac/rest/reference/vspc-rest.html">REST API</a>, the Go counterpart of the Python SDK <a href="https://github.com/Cenvora/veeam-spc">Cenvora/veeam-spc</a>. It is not affiliated with, endorsed by, or sponsored by Veeam Software.
+<!-- Summary -->
 
 ## Supported versions
 
