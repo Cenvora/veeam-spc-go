@@ -10,19 +10,6 @@ import (
 	"sync"
 )
 
-// SupportedVersions lists the REST API versions that have a generated
-// sub-package, oldest first. The sub-package for a version is vspc/v<x_y_z>
-// (3.6.1 -> vspc/v3_6_1).
-var SupportedVersions = []string{"3.5.1", "3.6", "3.6.1", "3.6.2", "3.7"}
-
-// LatestVersion is the default API version.
-const LatestVersion = "3.7"
-
-// serverToAPI maps a console release to the REST API version it serves.
-var serverToAPI = []struct{ server, api string }{
-	{"8.1", "3.5.1"}, {"9.0", "3.6"}, {"9.1", "3.6.1"}, {"9.2", "3.6.2"}, {"9.3", "3.7"},
-}
-
 func isSupported(v string) bool {
 	for _, s := range SupportedVersions {
 		if s == v {
