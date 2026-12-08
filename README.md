@@ -48,11 +48,10 @@ package main
 import (
     "context"
     "log"
-    "strings"
     "time"
 
     veeamspc "github.com/Cenvora/veeam-spc-go"
-    "github.com/Cenvora/veeam-spc-go/vspc/v3_7"
+    _ "github.com/Cenvora/veeam-spc-go/vspc/all" // link in the API versions
 )
 
 func main() {
@@ -71,33 +70,45 @@ func main() {
     apiVer, serverVer, err := c.Detect(ctx)
     // ...or choose it: veeamspc.New(url, key, veeamspc.WithAPIVersion("3.6.2"))
 
+    // Call any operation by its operationId. The client routes it to the
+    // package for the selected version and sets X-Client-Version:
+    res, err := c.Call(ctx, "GetCompanies", veeamspc.Params{"limit": 100})
+    companies := res.Data // decoded JSON; or res.Decode(&yourStruct)
+    res, err = c.Call(ctx, "GetCompany", companyUID, nil)
+
     // Version-agnostic helpers:
     about, err := c.About(ctx)
     agents, err := c.ManagementAgents(ctx, 100, 0)
-
-    // Full typed API of one version, sharing the connection and credentials:
-    t, err := v3_7.New(c)
-    r, err := t.GetCompaniesWithResponse(ctx, &v3_7.GetCompaniesParams{})
 
     // VBR 13 through a management agent (POST /proxy/{uid}/vbr/api/v1/exportlogs):
     resp, err := c.ExportVBRLogs(ctx, agentUID, "1.3-rev1", strings.NewReader(body))
 }
 ```
 
-Error handling is elided above. `Detect` sets the version used by `About`,
-`ManagementAgents` and `Typed`; a version package's own `New` (such as
-`v3_7.New`) always uses that package's API version.
+Error handling is elided above. `Call` takes the operation's arguments after
+`ctx` in order (path parameters, then `Params` or `nil`, then a request body
+where there is one) and converts them to the selected version, so a parameter
+that version lacks is an error. Like Python imports, Go links packages at build
+time: `vspc/all` includes every version (large); import single versions such
+as `_ ".../vspc/v3_7"` to keep the binary small.
 
-Version packages register themselves on import, so you only compile the ones
-you import. `Typed`/`TypedFor` return an error naming the package to import if
-a version is not linked in. To support whatever `Detect` returns, import
-`_ "github.com/Cenvora/veeam-spc-go/vspc/all"` and use
-`veeamspc.TypedFor[*v3_6_2.ClientWithResponses](c, "3.6.2")`.
+## Typed API
+
+For compile-time types, use one version's generated client. It shares the
+connection and credentials, and `v3_7.New` always uses API 3.7:
+
+```go
+t, err := v3_7.New(c)
+r, err := t.GetCompaniesWithResponse(ctx, &v3_7.GetCompaniesParams{})
+```
+
+Or select by the client's version: `veeamspc.Typed[*v3_6_2.ClientWithResponses](c)`
+(an error names the package to import if it is not linked in).
 
 Errors: non-2xx statuses are `*veeamspc.Error` (`StatusCode`, `Message`,
 `IsUnauthorized()`, ...); network failures are `*veeamspc.TransportError`
-(`IsTimeout()`). Methods on the generated clients return the raw response, so
-check its status yourself.
+(`IsTimeout()`). `Call` returns non-2xx statuses as `*veeamspc.Error`; methods on the
+generated typed clients return the raw response, so check its status yourself.
 
 ## TLS and security
 
