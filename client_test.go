@@ -44,7 +44,7 @@ func TestAbout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.ServerVersion == nil || *a.ServerVersion != "9.3.0.1" {
+	if a.ServerVersion != "9.3.0.1" {
 		t.Fatalf("got %+v", a)
 	}
 }
@@ -72,7 +72,7 @@ func TestManagementAgents(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"data":[{"instanceUid":"`+agent+`","friendlyName":"agent-a"}]}`)
 	})
-	got, err := c.ManagementAgents(context.Background(), nil)
+	got, err := c.ManagementAgents(context.Background(), 0, 0)
 	if err != nil || len(got) != 1 || *got[0].FriendlyName != "agent-a" {
 		t.Fatalf("got %v %v", got, err)
 	}

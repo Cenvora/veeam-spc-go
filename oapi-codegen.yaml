@@ -1,7 +1,0 @@
-package: api
-output: vspc/api/client.gen.go
-generate:
-  models: true
-  client: true
-output-options:
-  skip-prune: false

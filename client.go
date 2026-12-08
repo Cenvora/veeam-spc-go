@@ -1,14 +1,18 @@
-// Package veeamspc is a small client for the Veeam Service Provider Console
+// Package veeamspc is a smart client for the Veeam Service Provider Console
 // (VSPC) REST API.
 //
-// The typed operations live in the generated subpackage vspc/api; this package
-// adds API-key authentication, http.Client injection, timeouts, typed errors
-// and the /proxy/{uid}/{product}/... passthrough to products behind a
-// management agent (for example VBR).
+// It owns one shared http.Client (connection reuse, timeouts, TLS options),
+// authentication (API key, or username/password with OAuth2 refresh) and the
+// X-Client-Version header, and routes typed calls to the generated per-version
+// sub-packages (vspc/v3_5_1 ... vspc/v3_7). Import the sub-package(s) you need
+// (or vspc/all) and obtain a typed client with Typed or the package's New.
+// It also provides the /proxy/{uid}/{product}/... passthrough to products
+// behind a management agent (for example VBR).
 package veeamspc
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"log/slog"
@@ -16,9 +20,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
-
-	"github.com/Cenvora/veeam-spc-go/vspc/api"
 )
 
 const (
@@ -29,7 +32,7 @@ const (
 	defaultUserAgent = "veeam-spc-go"
 )
 
-// secret holds the API key. It never prints itself, so the key cannot leak
+// secret holds credentials. It never prints itself, so they cannot leak
 // through %v, %+v, %#v or slog.
 type secret string
 
@@ -38,21 +41,29 @@ func (secret) GoString() string               { return "[REDACTED]" }
 func (secret) LogValue() slog.Value           { return slog.StringValue("[REDACTED]") }
 func (s secret) MarshalText() ([]byte, error) { return []byte("[REDACTED]"), nil }
 
-// Client talks to one VSPC server.
+// Client talks to one VSPC server. It is safe for concurrent use.
 type Client struct {
 	base      *url.URL // scheme://host[:port][/prefix], no trailing slash
-	key       secret
+	auth      authenticator
 	hc        *http.Client
+	ownsHC    bool
 	userAgent string
 	timeout   time.Duration
-	api       *api.ClientWithResponses
+	tlsCfg    *tls.Config // set by the TLS options; nil = defaults
+	optErr    error
+
+	mu      sync.Mutex
+	version string         // API version sent as X-Client-Version
+	typed   map[string]any // cached typed clients by API version
 }
 
 // Option configures New.
 type Option func(*Client)
 
-// WithHTTPClient makes the client use hc as is. WithTimeout is then ignored:
-// the caller owns the transport, TLS settings and any overall timeout.
+// WithHTTPClient makes the client use hc as is. WithTimeout and the TLS
+// options (WithInsecureSkipVerify, WithRootCAs, WithPinnedCertSHA256) are then
+// not allowed: the caller owns the transport, TLS settings and any overall
+// timeout.
 func WithHTTPClient(hc *http.Client) Option { return func(c *Client) { c.hc = hc } }
 
 // WithTimeout sets how long to wait for response headers (and to dial) on the
@@ -63,13 +74,47 @@ func WithTimeout(d time.Duration) Option { return func(c *Client) { c.timeout = 
 // WithUserAgent overrides the User-Agent header.
 func WithUserAgent(ua string) Option { return func(c *Client) { c.userAgent = ua } }
 
-// New returns a Client. baseURL is the VSPC server root, for example
-// "https://vspc.example.test:1280" (no /api/v3 suffix; one is tolerated).
-// The API key is sent only in the Authorization header.
+// WithAPIVersion selects the REST API version declared in X-Client-Version and
+// used by Typed. It must be one of SupportedVersions. Default: LatestVersion.
+// Use Detect to pick it from the server instead.
+func WithAPIVersion(v string) Option {
+	return func(c *Client) {
+		if !isSupported(v) {
+			c.fail(errors.New("veeamspc: unsupported API version " + v))
+			return
+		}
+		c.version = v
+	}
+}
+
+func (c *Client) fail(err error) {
+	if c.optErr == nil {
+		c.optErr = err
+	}
+}
+
+// New returns a Client authenticated with an API key (a permanent token),
+// which is sent as "Authorization: Bearer <key>". baseURL is the VSPC server
+// root, for example "https://vspc.example.test:1280" (no /api/v3 suffix; one is
+// tolerated).
 func New(baseURL, apiKey string, opts ...Option) (*Client, error) {
 	if apiKey == "" {
 		return nil, errors.New("veeamspc: empty API key")
 	}
+	return build(baseURL, staticToken(apiKey), opts)
+}
+
+// NewWithPassword returns a Client that logs in with the OAuth2 password grant
+// (POST /api/v3/token), refreshes the access token before it expires and falls
+// back to the password if the refresh token is rejected.
+func NewWithPassword(baseURL, username, password string, opts ...Option) (*Client, error) {
+	if username == "" || password == "" {
+		return nil, errors.New("veeamspc: username and password are required")
+	}
+	return build(baseURL, &passwordAuth{username: username, password: secret(password), now: time.Now}, opts)
+}
+
+func build(baseURL string, a authenticator, opts []Option) (*Client, error) {
 	u, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil {
 		return nil, errors.New("veeamspc: invalid base URL") // do not echo it: may hold credentials
@@ -79,81 +124,82 @@ func New(baseURL, apiKey string, opts ...Option) (*Client, error) {
 	}
 	u.User, u.RawQuery, u.Fragment = nil, "", ""
 	u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), APIPath)
+	u.Path = strings.TrimSuffix(u.Path, "/api") // tolerated like /api/v3
 
-	c := &Client{base: u, key: secret(apiKey), userAgent: defaultUserAgent, timeout: defaultTimeout}
+	c := &Client{
+		base: u, auth: a, userAgent: defaultUserAgent, timeout: defaultTimeout,
+		version: LatestVersion, typed: map[string]any{},
+	}
 	for _, o := range opts {
 		o(c)
 	}
+	if c.optErr != nil {
+		return nil, c.optErr
+	}
+	if c.hc != nil && c.tlsCfg != nil {
+		return nil, errors.New("veeamspc: TLS options cannot be combined with WithHTTPClient; configure TLS on your client")
+	}
 	if c.hc == nil {
+		c.ownsHC = true
 		c.hc = &http.Client{Transport: &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
 			DialContext:           (&net.Dialer{Timeout: c.timeout}).DialContext,
+			TLSClientConfig:       c.tlsConfig(),
 			TLSHandshakeTimeout:   c.timeout,
 			ResponseHeaderTimeout: c.timeout,
 			MaxIdleConns:          10,
 			IdleConnTimeout:       90 * time.Second,
 		}}
 	}
-	gen, err := api.NewClientWithResponses(c.base.String()+APIPath,
-		api.WithHTTPClient(c.hc),
-		api.WithRequestEditorFn(func(_ context.Context, r *http.Request) error {
-			c.authorize(r)
-			return nil
-		}))
-	if err != nil {
-		return nil, err
+	if pa, ok := a.(*passwordAuth); ok {
+		pa.c = c
 	}
-	c.api = gen
 	return c, nil
 }
 
-// API returns the generated client for every typed operation. Requests are
-// authenticated; check the status of each response yourself, or use the
-// helpers on Client which return *Error.
-func (c *Client) API() *api.ClientWithResponses { return c.api }
+// Close releases idle connections held by the shared http.Client.
+func (c *Client) Close() { c.hc.CloseIdleConnections() }
 
-// String and GoString never include the key.
+// HTTPClient returns the shared http.Client. Requests made with it are NOT
+// authenticated.
+func (c *Client) HTTPClient() *http.Client { return c.hc }
+
+// Version is the API version currently declared in X-Client-Version.
+func (c *Client) Version() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.version
+}
+
+// SetVersion changes the declared API version. Typed clients already obtained
+// keep the version they were built for.
+func (c *Client) SetVersion(v string) error {
+	if !isSupported(v) {
+		return errors.New("veeamspc: unsupported API version " + v)
+	}
+	c.mu.Lock()
+	c.version = v
+	c.mu.Unlock()
+	return nil
+}
+
+// String and GoString never include credentials.
 func (c *Client) String() string {
-	return "veeamspc.Client{" + c.base.Redacted() + ", key: [REDACTED]}"
+	return "veeamspc.Client{" + c.base.Redacted() + ", credentials: [REDACTED]}"
 }
 func (c *Client) GoString() string { return c.String() }
 
-func (c *Client) authorize(r *http.Request) {
-	r.Header.Set("Authorization", "Bearer "+string(c.key))
+// authorize sets credentials and the User-Agent on r.
+func (c *Client) authorize(ctx context.Context, r *http.Request) error {
+	tok, err := c.auth.token(ctx)
+	if err != nil {
+		return err
+	}
+	r.Header.Set("Authorization", "Bearer "+string(tok))
 	if r.Header.Get("User-Agent") == "" {
 		r.Header.Set("User-Agent", c.userAgent)
 	}
-}
-
-// About returns the server's About information. It doubles as a connection
-// and credential test: a wrong key yields an *Error with IsUnauthorized true.
-func (c *Client) About(ctx context.Context) (*api.About, error) {
-	resp, err := c.api.GetAboutInformationWithResponse(ctx, &api.GetAboutInformationParams{})
-	if err != nil {
-		return nil, wrapTransport(err)
-	}
-	if resp.StatusCode() != http.StatusOK {
-		return nil, newError(resp.HTTPResponse, resp.Body)
-	}
-	if resp.JSON200 == nil {
-		return nil, newError(resp.HTTPResponse, resp.Body)
-	}
-	return &resp.JSON200.Data, nil
-}
-
-// ManagementAgents lists management agents. params may be nil.
-func (c *Client) ManagementAgents(ctx context.Context, params *api.GetManagementAgentsParams) ([]api.ManagementAgent, error) {
-	if params == nil {
-		params = &api.GetManagementAgentsParams{}
-	}
-	resp, err := c.api.GetManagementAgentsWithResponse(ctx, params)
-	if err != nil {
-		return nil, wrapTransport(err)
-	}
-	if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
-		return nil, newError(resp.HTTPResponse, resp.Body)
-	}
-	return resp.JSON200.Data, nil
+	return nil
 }
 
 // Proxy sends a request through /proxy/{agentUID}/{product}/{path} to a
@@ -182,7 +228,9 @@ func (c *Client) Proxy(ctx context.Context, method, agentUID, product, path stri
 			req.Header.Add(k, v)
 		}
 	}
-	c.authorize(req)
+	if err := c.authorize(ctx, req); err != nil {
+		return nil, err
+	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, wrapTransport(err)

@@ -1,0 +1,7 @@
+package: v3_6_2
+output: vspc/v3_6_2/client.gen.go
+generate:
+  models: true
+  client: true
+output-options:
+  resolve-type-name-collisions: true
