@@ -12,5 +12,4 @@
 - The 3.5.1 to 3.6.2 specs were imported from the Python SDK's fixed specs;
   `make spec` only rebuilds 3.7. Add the older Swagger downloads and a
   per-version `make spec` if they should be reproducible from source.
-- CI (gofmt, vet, test) has not been observed running yet.
 - Strata first-pass review of auth/TLS/routing done; fixed redirects, expires_in and proxy "..". A human review is still advisable before release.
