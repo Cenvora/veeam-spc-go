@@ -14,6 +14,17 @@ Go module for interacting with the Veeam Service Provider Console REST API
 This project is an independent, open source Go client for the Veeam Service Provider Console <a href="https://helpcenter.veeam.com/docs/vac/rest/reference/vspc-rest.html">REST API</a>. It is not affiliated with, endorsed by, or sponsored by Veeam Software.
 <!-- Summary -->
 
+> **Beta.** The API of the hand-written client may still change before v1.0.
+> The generated `vspc/v*` packages follow the Veeam specs.
+
+## Install
+
+    go get github.com/Cenvora/veeam-spc-go@latest
+
+Requires Go 1.26 or later. Releases are git tags (`v0.1.0-beta.1`, ...); Go
+fetches them through the module proxy and
+[pkg.go.dev](https://pkg.go.dev/github.com/Cenvora/veeam-spc-go) lists them.
+
 ## Supported versions
 
 Every VSPC console release maps to exactly one API version.

@@ -1,6 +1,6 @@
 module github.com/Cenvora/veeam-spc-go
 
-go 1.27.4
+go 1.26.0
 
 tool github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
 

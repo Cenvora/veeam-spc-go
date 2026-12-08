@@ -1,0 +1,32 @@
+name: release
+# Go has no upload step: a version is a git tag, and proxy.golang.org / pkg.go.dev
+# pick it up on first `go get`. This workflow re-runs the checks on the tag and
+# creates the GitHub release (marked pre-release for -alpha/-beta/-rc tags).
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l .; exit 1)
+      - run: go vet ./...
+      - run: go test ./...
+      - name: generated code is up to date
+        run: |
+          go run ./tools/gen
+          git diff --exit-code -- . ':!go.sum'
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flag=""
+          case "$GITHUB_REF_NAME" in *-*) flag="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" --generate-notes $flag
