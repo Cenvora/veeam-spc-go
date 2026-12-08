@@ -43,31 +43,50 @@ A newer console maps to the newest known API.
 ## Usage
 
 ```go
+package main
+
 import (
+    "context"
+    "log"
+    "strings"
+    "time"
+
     veeamspc "github.com/Cenvora/veeam-spc-go"
     "github.com/Cenvora/veeam-spc-go/vspc/v3_7"
 )
 
-// API key, or OAuth2 password grant (token refresh handled for you):
-c, err := veeamspc.New("https://vspc.example.test:1280", apiKey,
-    veeamspc.WithTimeout(20*time.Second))
-// c, err := veeamspc.NewWithPassword(url, user, pass)
+func main() {
+    ctx := context.Background()
 
-// Pick the API version from the console (do this once and store it)...
-apiVer, serverVer, err := c.Detect(ctx)
-// ...or choose it: veeamspc.New(url, key, veeamspc.WithAPIVersion("3.6.2"))
+    // API key, or OAuth2 password grant (token refresh handled for you):
+    c, err := veeamspc.New("https://vspc.example.test:1280", apiKey,
+        veeamspc.WithTimeout(20*time.Second))
+    // c, err := veeamspc.NewWithPassword(url, user, pass)
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer c.Close()
 
-// Version-agnostic helpers:
-about, err := c.About(ctx)
-agents, err := c.ManagementAgents(ctx, 100, 0)
+    // Pick the API version from the console (do this once and store it)...
+    apiVer, serverVer, err := c.Detect(ctx)
+    // ...or choose it: veeamspc.New(url, key, veeamspc.WithAPIVersion("3.6.2"))
 
-// Full typed API of one version, sharing the connection and credentials:
-t, err := v3_7.New(c)
-r, err := t.GetCompaniesWithResponse(ctx, &v3_7.GetCompaniesParams{})
+    // Version-agnostic helpers:
+    about, err := c.About(ctx)
+    agents, err := c.ManagementAgents(ctx, 100, 0)
 
-// VBR 13 through a management agent (POST /proxy/{uid}/vbr/api/v1/exportlogs):
-resp, err := c.ExportVBRLogs(ctx, agentUID, "1.3-rev1", strings.NewReader(body))
+    // Full typed API of one version, sharing the connection and credentials:
+    t, err := v3_7.New(c)
+    r, err := t.GetCompaniesWithResponse(ctx, &v3_7.GetCompaniesParams{})
+
+    // VBR 13 through a management agent (POST /proxy/{uid}/vbr/api/v1/exportlogs):
+    resp, err := c.ExportVBRLogs(ctx, agentUID, "1.3-rev1", strings.NewReader(body))
+}
 ```
+
+Error handling is elided above. `Detect` sets the version used by `About`,
+`ManagementAgents` and `Typed`; a version package's own `New` (such as
+`v3_7.New`) always uses that package's API version.
 
 Version packages register themselves on import, so you only compile the ones
 you import. `Typed`/`TypedFor` return an error naming the package to import if
