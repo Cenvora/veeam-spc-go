@@ -16,7 +16,7 @@ This project is an independent, open source Go client for the Veeam Service Prov
 
 ## Supported versions
 
-Same set as the Python SDK.
+Every VSPC console release maps to exactly one API version.
 
 | VSPC version | API version | Package | Supported |
 |---|---|---|---|
@@ -27,7 +27,7 @@ Same set as the Python SDK.
 | 8.1 | 3.5.1 | `vspc/v3_5_1` | ✅ |
 | < 8.1 | < 3.5.1 | | ❌ |
 
-Like the Python SDK, one `veeamspc.Client` owns the connection (base URL,
+One `veeamspc.Client` owns the connection (base URL,
 credentials, TLS, timeouts, one shared transport) and routes to the generated
 sub-package for the API version you speak.
 
@@ -141,8 +141,8 @@ Spec provenance:
   replaced with `vspc.example.test`. Fixes: Swagger to OpenAPI 3, defines the
   `MultiActionResult` schema the document references but does not ship,
   translates `x-veeam-nullable`, repairs null schema nodes and media types.
-- 3.5.1, 3.6, 3.6.1, 3.6.2: imported from the already-fixed specs of the
-  Python SDK (Cenvora/veeam-spc), . Placeholder
+- 3.5.1, 3.6, 3.6.1, 3.6.2: imported from already-fixed copies of the Veeam
+  specs (Swagger 2.0 downloads converted to OpenAPI 3 and repaired). Placeholder
   server URL; `tools/fix_dupes.py` adds `x-go-name` to schemas whose names
   collide in Go (`CompanyPermissions`, `ResellerPermissions` in 3.5.1); the
   untyped `entityType` query parameter in 3.6 and 3.6.1 was given a string
