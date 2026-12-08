@@ -1,8 +1,7 @@
 # veeam-spc-go
 
 Go client for the Veeam Service Provider Console (VSPC) REST API, API versions
-3.5.1 to 3.7 (VSPC 8.1 to 9.3). **Private for now: the licence is pending, see
-[TODO.md](TODO.md).**
+3.5.1 to 3.7 (VSPC 8.1 to 9.3).
 
 Like the Python SDK, one `veeamspc.Client` owns the connection (base URL,
 credentials, TLS, timeouts, one shared transport) and routes to the generated
@@ -89,22 +88,37 @@ client's `tls.Config` yourself).
 - `WithTimeout` bounds dial/TLS/response headers, not the whole transfer, so
   log downloads are not cut off; use the context for a total deadline.
 
-## Regenerating
+## Regenerating and adding API versions
 
-`go generate ./...` (or `make generate`) rebuilds every `vspc/v*` package from
-`spec/codegen/*.yaml` and the pinned `spec/vspc_rest_*.oas3.json`; only Go is
-needed (oapi-codegen is pinned as a `tool` in `go.mod`).
+Everything version-specific is generated from `spec/versions.json` (API
+version, first console release) and the pinned `spec/vspc_rest_*.oas3.json`:
+the `vspc/vX_Y` packages, their `register.go`, `vspc/all` and the root
+package's version table (`versions_gen.go`). Only Go is needed to regenerate
+(oapi-codegen is pinned as a `tool` in `go.mod`):
+
+    go generate ./...        # or: go run ./tools/gen
+
+### Adding a new API version
+
+    go run ./tools/gen add -api 3.8 -server 9.4 -spec path/to/vspc_rest_3_8.json
+
+`-spec` may be an OpenAPI 3 file or Veeam's Swagger 2.0 download (converted
+with node `swagger2openapi` and `tools/fix_openapi.py`; needs node and python).
+The command replaces the server URL with a placeholder, stores the spec,
+registers the version, regenerates and makes it `LatestVersion`. If
+oapi-codegen reports duplicate type names, run
+`python tools/fix_dupes.py <spec> <TypeName>...` and `go generate ./...`. Then
+run `make check` and commit. No hand-written code changes.
 
 Spec provenance:
 
-- 3.7: `make spec` rebuilds `spec/vspc_rest_3_7.oas3.json` from Veeam's
-  Swagger 2.0 download using `swagger2openapi` (node) and
-  `tools/fix_openapi.py`. The `host` of the download names a real portal and is
+- 3.7: built from Veeam's Swagger 2.0 download using `swagger2openapi` (node) and
+  `tools/fix_openapi.py` (what `gen add` runs). The `host` of the download names a real portal and is
   replaced with `vspc.example.test`. Fixes: Swagger to OpenAPI 3, defines the
   `MultiActionResult` schema the document references but does not ship,
   translates `x-veeam-nullable`, repairs null schema nodes and media types.
 - 3.5.1, 3.6, 3.6.1, 3.6.2: imported from the already-fixed specs of the
-  Python SDK (Cenvora/veeam-spc), not rebuilt by `make spec`. Placeholder
+  Python SDK (Cenvora/veeam-spc), . Placeholder
   server URL; `tools/fix_dupes.py` adds `x-go-name` to schemas whose names
   collide in Go (`CompanyPermissions`, `ResellerPermissions` in 3.5.1); the
   untyped `entityType` query parameter in 3.6 and 3.6.1 was given a string
