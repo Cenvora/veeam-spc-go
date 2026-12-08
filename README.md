@@ -1,7 +1,23 @@
 # veeam-spc-go
 
-Go client for the Veeam Service Provider Console (VSPC) REST API, API versions
-3.5.1 to 3.7 (VSPC 8.1 to 9.3).
+Go client for the Veeam Service Provider Console (VSPC)
+[REST API](https://helpcenter.veeam.com/docs/vac/rest/reference/vspc-rest.html),
+the Go counterpart of the Python SDK
+[Cenvora/veeam-spc](https://github.com/Cenvora/veeam-spc). It is an independent
+project, not affiliated with, endorsed by, or sponsored by Veeam Software.
+
+## Supported versions
+
+Same set as the Python SDK.
+
+| VSPC version | API version | Package | Supported |
+|---|---|---|---|
+| 9.3 | 3.7 | `vspc/v3_7` | ✅ |
+| 9.2 | 3.6.2 | `vspc/v3_6_2` | ✅ |
+| 9.1 | 3.6.1 | `vspc/v3_6_1` | ✅ |
+| 9 | 3.6 | `vspc/v3_6` | ✅ |
+| 8.1 | 3.5.1 | `vspc/v3_5_1` | ✅ |
+| < 8.1 | < 3.5.1 | | ❌ |
 
 Like the Python SDK, one `veeamspc.Client` owns the connection (base URL,
 credentials, TLS, timeouts, one shared transport) and routes to the generated
