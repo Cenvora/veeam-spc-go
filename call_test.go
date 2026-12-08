@@ -49,3 +49,30 @@ func TestCallErrors(t *testing.T) {
 		t.Error("unknown query parameter should be rejected")
 	}
 }
+
+func TestVersionHelpers(t *testing.T) {
+	if got := veeamspc.NewestFirst([]string{"3.6", "3.10", "3.6.1", "x"}); strings.Join(got, ",") != "3.10,3.6.1,3.6" {
+		t.Errorf("NewestFirst = %v", got)
+	}
+	if v, err := veeamspc.APIVersionForServerIn("9.3.0.1", []string{"3.6.2", "3.6.1"}); err != nil || v != "3.6.2" {
+		t.Errorf("restricted = %q %v", v, err)
+	}
+	if _, err := veeamspc.APIVersionForServerIn("9.0.0.1", []string{"3.7"}); !errors.Is(err, veeamspc.ErrUnsupportedServer) {
+		t.Errorf("want ErrUnsupportedServer, got %v", err)
+	}
+}
+
+func TestServerVersionAndConnect(t *testing.T) {
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Client-Version") != veeamspc.SupportedVersions[0] {
+			t.Errorf("header %q", r.Header.Get("X-Client-Version"))
+		}
+		_, _ = w.Write([]byte(`{"data":{"serverVersion":"9.2.0.1"}}`))
+	}, veeamspc.WithAPIVersion("3.7"))
+	if err := c.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if sv, err := c.ServerVersion(context.Background()); err != nil || sv != "9.2.0.1" || c.Version() != "3.7" {
+		t.Errorf("%q %v %s", sv, err, c.Version())
+	}
+}

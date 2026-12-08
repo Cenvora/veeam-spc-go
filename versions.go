@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,12 +29,23 @@ var ErrUnsupportedServer = errors.New("veeamspc: console version is older than a
 // newest API version (VSPC keeps older X-Client-Version values working); an
 // older one returns ErrUnsupportedServer.
 func APIVersionForServer(serverVersion string) (string, error) {
+	return APIVersionForServerIn(serverVersion, nil)
+}
+
+// APIVersionForServerIn is APIVersionForServer restricted to the API versions
+// in accept (nil means every supported version), for callers that can only
+// handle some of them. If none of the accepted versions fits, it returns
+// ErrUnsupportedServer.
+func APIVersionForServerIn(serverVersion string, accept []string) (string, error) {
 	rep := parseVersion(serverVersion)
 	if rep == nil {
 		return "", errors.New("veeamspc: unreadable server version")
 	}
 	match := ""
 	for _, e := range serverToAPI {
+		if accept != nil && !slices.Contains(accept, e.api) {
+			continue
+		}
 		if compare(rep, parseVersion(e.server)) >= 0 {
 			match = e.api
 		}
@@ -157,19 +169,80 @@ func pkgName(version string) string { return "v" + strings.ReplaceAll(version, "
 // accepts. Resolve once and store the result: re-detecting on every start
 // would silently move a deployment to a newer API after a console upgrade.
 func (c *Client) Detect(ctx context.Context) (apiVersion, serverVersion string, err error) {
-	a, err := c.about(ctx, SupportedVersions[0])
+	sv, err := c.ServerVersion(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	if a.ServerVersion == "" {
-		return "", "", errors.New("veeamspc: console did not report a server version")
-	}
-	v, err := APIVersionForServer(a.ServerVersion)
+	v, err := APIVersionForServer(sv)
 	if err != nil {
-		return "", a.ServerVersion, err
+		return "", sv, err
 	}
 	if err := c.SetVersion(v); err != nil {
-		return "", a.ServerVersion, err
+		return "", sv, err
 	}
-	return v, a.ServerVersion, nil
+	return v, sv, nil
+}
+
+// OldestFirst returns the versions ordered oldest to newest by comparing the
+// numbers, not the strings ("3.6" < "3.6.1" < "3.10"), dropping any that are
+// not dotted numbers.
+func OldestFirst(versions []string) []string {
+	var out []string
+	for _, v := range versions {
+		if parseVersion(v) != nil {
+			out = append(out, v)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b string) int { return cmpPadded(parseVersion(a), parseVersion(b)) })
+	return out
+}
+
+// NewestFirst is OldestFirst reversed.
+func NewestFirst(versions []string) []string {
+	out := OldestFirst(versions)
+	slices.Reverse(out)
+	return out
+}
+
+// cmpPadded compares two versions, treating missing components as 0.
+func cmpPadded(a, b []int) int {
+	for i := 0; i < max(len(a), len(b)); i++ {
+		var x, y int
+		if i < len(a) {
+			x = a[i]
+		}
+		if i < len(b) {
+			y = b[i]
+		}
+		if x != y {
+			if x < y {
+				return -1
+			}
+			return 1
+		}
+	}
+	return 0
+}
+
+// ServerVersion returns the console's own version (for example
+// "9.2.0.32907") from GET /api/v3/about without changing the client's API
+// version. It declares the oldest supported API version for the call, which any
+// console accepts.
+func (c *Client) ServerVersion(ctx context.Context) (string, error) {
+	a, err := c.about(ctx, SupportedVersions[0])
+	if err != nil {
+		return "", err
+	}
+	if a.ServerVersion == "" {
+		return "", errors.New("veeamspc: console did not report a server version")
+	}
+	return a.ServerVersion, nil
+}
+
+// Connect checks the credentials now instead of on the first request: it logs
+// in for a password client (a bad password fails here) and is a no-op for an
+// API key, whose validity is only known to the server (use About to test it).
+func (c *Client) Connect(ctx context.Context) error {
+	_, err := c.auth.token(ctx)
+	return err
 }
