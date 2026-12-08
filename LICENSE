@@ -1,0 +1,7 @@
+LICENCE PENDING
+
+No licence has been chosen for this repository yet, so all rights are reserved
+and nothing here may be used, copied or redistributed. This is deliberate:
+the generated client in vspc/api is derived from Veeam's published VSPC REST
+API specification, and whether Veeam's terms allow redistributing it has not
+been checked. See TODO.md. Replace this file once the question is settled.
