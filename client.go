@@ -141,15 +141,19 @@ func build(baseURL string, a authenticator, opts []Option) (*Client, error) {
 	}
 	if c.hc == nil {
 		c.ownsHC = true
-		c.hc = &http.Client{Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			DialContext:           (&net.Dialer{Timeout: c.timeout}).DialContext,
-			TLSClientConfig:       c.tlsConfig(),
-			TLSHandshakeTimeout:   c.timeout,
-			ResponseHeaderTimeout: c.timeout,
-			MaxIdleConns:          10,
-			IdleConnTimeout:       90 * time.Second,
-		}}
+		c.hc = &http.Client{
+			// never follow redirects: a redirect could replay a request body
+			// (a password grant, a log export) to another host
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				DialContext:           (&net.Dialer{Timeout: c.timeout}).DialContext,
+				TLSClientConfig:       c.tlsConfig(),
+				TLSHandshakeTimeout:   c.timeout,
+				ResponseHeaderTimeout: c.timeout,
+				MaxIdleConns:          10,
+				IdleConnTimeout:       90 * time.Second,
+			}}
 	}
 	if pa, ok := a.(*passwordAuth); ok {
 		pa.c = c
@@ -212,6 +216,11 @@ func (c *Client) authorize(ctx context.Context, r *http.Request) error {
 func (c *Client) Proxy(ctx context.Context, method, agentUID, product, path string, body io.Reader, header http.Header) (*http.Response, error) {
 	if agentUID == "" || product == "" || strings.ContainsAny(agentUID+product, "/?#\\") || agentUID == ".." || product == ".." {
 		return nil, errors.New("veeamspc: invalid agent UID or product")
+	}
+	for _, seg := range strings.Split(path, "/") {
+		if seg == ".." {
+			return nil, errors.New("veeamspc: proxy path must not contain ..")
+		}
 	}
 	u := *c.base
 	u.Path = c.base.Path + "/proxy/" + url.PathEscape(agentUID) + "/" + url.PathEscape(product) + "/" + strings.TrimLeft(path, "/")

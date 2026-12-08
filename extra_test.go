@@ -232,3 +232,21 @@ func TestTypedClientSharesTLS(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestNoRedirectsAndProxyDotDot(t *testing.T) {
+	var hits atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
+	defer other.Close()
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	})
+	if _, err := c.Proxy(context.Background(), "POST", agent, "vbr", "x", strings.NewReader("{}"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if hits.Load() != 0 {
+		t.Error("redirect followed")
+	}
+	if _, err := c.Proxy(context.Background(), "GET", agent, "vbr", "a/../../b", nil, nil); err == nil {
+		t.Error(".. accepted")
+	}
+}

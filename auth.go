@@ -88,7 +88,7 @@ func (p *passwordAuth) issue(ctx context.Context, form url.Values) error {
 		return wrapTransport(err)
 	}
 	var tr tokenResponse
-	if err := json.Unmarshal(b, &tr); err != nil || tr.AccessToken == "" {
+	if err := json.Unmarshal(b, &tr); err != nil || tr.AccessToken == "" || tr.ExpiresIn <= 0 {
 		return errors.New("veeamspc: token response not understood")
 	}
 	p.access, p.refresh = secret(tr.AccessToken), secret(tr.RefreshToken)

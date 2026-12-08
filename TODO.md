@@ -13,5 +13,4 @@
   `make spec` only rebuilds 3.7. Add the older Swagger downloads and a
   per-version `make spec` if they should be reproducible from source.
 - CI (gofmt, vet, test) has not been observed running yet.
-- Strata first-pass review of the version-routing / auth / TLS code was not
-  done; it is security-relevant code, so do a human review before release.
+- Strata first-pass review of auth/TLS/routing done; fixed redirects, expires_in and proxy "..". A human review is still advisable before release.
