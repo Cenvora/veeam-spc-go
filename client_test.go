@@ -18,7 +18,7 @@ import (
 const testKey = "test-key-not-real"
 const agent = "00000000-0000-4000-8000-000000000001"
 
-func newClient(t *testing.T, h http.HandlerFunc, opts ...veeamspc.Option) *veeamspc.Client {
+func newClient(t testing.TB, h http.HandlerFunc, opts ...veeamspc.Option) *veeamspc.Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
