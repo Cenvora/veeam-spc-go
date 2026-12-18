@@ -6,6 +6,9 @@
 Veeam Service Provider Console Go API Client
 </h1>
 
+> [!IMPORTANT]
+> **This repository is archived.** The Go client now lives in [Cenvora/veeam-spc](https://github.com/Cenvora/veeam-spc) as the module `github.com/Cenvora/veeam-spc/go/vspc`, a wrapper over a shared Rust core that also covers VSPC 9.4 (API 3.8).
+
 <h4 align="center">
 Go module for interacting with the Veeam Service Provider Console REST API
 </h4>
